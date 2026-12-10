@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rageval"
+version = "1.0.0"
+description = "A 50-question eval suite for a RAG PDF chatbot: key-fact and citation checks, an LLM judge with a rubric, hand-checked judge agreement, score history and a CI regression gate"
+requires-python = ">=3.11"
+dependencies = ["python-dotenv>=1.0"]
+
+[project.optional-dependencies]
+plot = ["matplotlib>=3.8"]
+dev = ["pytest>=8", "ruff>=0.5"]
+
+[project.scripts]
+rageval = "rageval.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 140
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+ignore = ["E501", "B905"]

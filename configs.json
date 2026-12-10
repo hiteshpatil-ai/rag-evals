@@ -1,0 +1,18 @@
+{
+  "v1-baseline": {
+    "change": "baseline: top-3 hybrid retrieval, no query rewrites, no reranker",
+    "env": {"TOP_K": "3", "MULTI_QUERY": "0", "RERANKER": "none"}
+  },
+  "v2-topk6": {
+    "change": "more context: top-6 passages",
+    "env": {"TOP_K": "6", "MULTI_QUERY": "0", "RERANKER": "none"}
+  },
+  "v3-cross-encoder": {
+    "change": "rerank candidates with a local cross-encoder before picking the top 6",
+    "env": {"TOP_K": "6", "MULTI_QUERY": "0", "RERANKER": "cross-encoder"}
+  },
+  "v4-multi-query": {
+    "change": "add 2 LLM query rewrites per question (one extra LLM call each)",
+    "env": {"TOP_K": "6", "MULTI_QUERY": "2", "RERANKER": "cross-encoder"}
+  }
+}
