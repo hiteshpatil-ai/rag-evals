@@ -1,0 +1,5 @@
+run,date,settings,change,score,total,easy,tricky,unanswerable,retrieval_recall,citation_hit,facts_avg,top_failure,llm_model,status
+v1-baseline,2026-12-10,TOP_K=3 MULTI_QUERY=0 RERANKER=none,"baseline: top-3 hybrid retrieval, no query rewrites, no reranker",30,50,19/30,1/10,10/10,0.65,0.8,0.652,retrieval_miss_abstain (8),gemini-3.5-flash-lite,
+v2-topk6,2026-12-11,TOP_K=6 MULTI_QUERY=0 RERANKER=none,more context: top-6 passages,38,50,25/30,3/10,10/10,0.9,0.882,0.762,false_abstain (4),gemini-3.5-flash-lite,
+v3-cross-encoder,2026-12-11,TOP_K=6 MULTI_QUERY=0 RERANKER=cross-encoder,rerank candidates with a local cross-encoder before picking the top 6,46,50,28/30,8/10,10/10,1.0,1.0,0.958,incomplete (3),gemini-3.5-flash-lite,
+v4-multi-query,2026-12-11,TOP_K=6 MULTI_QUERY=2 RERANKER=cross-encoder,add 2 LLM query rewrites per question (one extra LLM call each),44,50,27/30,7/10,10/10,1.0,0.975,0.921,incomplete (4),gemini-3.5-flash-lite,rejected: scored 44 vs 46/50 for v3 while needing a second LLM call per question

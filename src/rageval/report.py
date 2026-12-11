@@ -6,6 +6,7 @@ import csv
 import json
 from pathlib import Path
 
+from .history import active
 from .scoring import FAILURES
 
 
@@ -37,21 +38,21 @@ def build(history: list[dict], results: Path, items_by_id: dict) -> str:
     out = ["# Eval report", ""]
     out += ["## Score history", ""]
     out += [
-        "| Run | Date | Change | Score | Easy | Tricky | Unanswerable | Retrieval recall | Top failure |",
-        "|---|---|---|---|---|---|---|---|---|",
+        "| Run | Date | Change | Score | Easy | Tricky | Unanswerable | Retrieval recall | Top failure | Status |",
+        "|---|---|---|---|---|---|---|---|---|---|",
     ]
     for r in history:
         out.append(
             f"| {r['run']} | {r['date']} | {r['change']} | **{r['score']}/{r['total']}** | {r['easy']} | {r['tricky']} "
-            f"| {r['unanswerable']} | {float(r['retrieval_recall']):.0%} | {r['top_failure']} |"
+            f"| {r['unanswerable']} | {float(r['retrieval_recall']):.0%} | {r['top_failure']} | {r.get('status') or 'kept'} |"
         )
-    if not history:
-        return "\n".join(out + ["No runs yet."])
+    if not active(history):
+        return "\n".join(out + ["", "No runs yet."])
 
-    latest = history[-1]["run"]
+    latest = active(history)[-1]["run"]
     data = json.loads((results / "runs" / latest / "scored.json").read_text(encoding="utf-8"))
     s = data["summary"]
-    out += ["", f"## Latest run: {latest}", "", f"Settings: `{data['meta']['settings']}`", ""]
+    out += ["", f"## Current configuration: {latest}", "", f"Settings: `{data['meta']['settings']}`", ""]
     out += [
         f"- Score: **{s['score']}/{s['total']}** (easy {s['by_type']['easy']}, tricky {s['by_type']['tricky']}, unanswerable {s['by_type']['unanswerable']})",
         f"- Retrieval recall (a gold page among retrieved passages): {s['retrieval_recall']:.0%}",
@@ -107,8 +108,15 @@ def plot(history: list[dict], out: Path) -> bool:
     runs = [r["run"] for r in history]
     scores = [int(r["score"]) for r in history]
     total = int(history[-1]["total"])
+    kept = [not (r.get("status") or "").startswith("rejected") for r in history]
     fig, ax = plt.subplots(figsize=(7, 3.4), dpi=150)
-    ax.plot(runs, scores, marker="o", color="#378ADD", linewidth=2)
+    kx = [x for x, k in zip(runs, kept) if k]
+    ky = [y for y, k in zip(scores, kept) if k]
+    ax.plot(kx, ky, marker="o", color="#378ADD", linewidth=2, label="kept")
+    rej = [(x, y) for x, y, k in zip(runs, scores, kept) if not k]
+    if rej:
+        ax.scatter([x for x, _ in rej], [y for _, y in rej], marker="x", s=60, color="#D85A30", zorder=3, label="tried and rejected")
+        ax.legend(frameon=False, fontsize=8, loc="lower right")
     for x, y in zip(runs, scores):
         ax.annotate(f"{y}/{total}", (x, y), textcoords="offset points", xytext=(0, 8), ha="center", fontsize=9)
     ax.set_ylim(0, total + 4)

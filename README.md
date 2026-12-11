@@ -2,14 +2,34 @@
 
 An evaluation suite for my [RAG PDF chatbot](https://github.com/hiteshpatil-ai/rag-pdf-chatbot). One command runs the bot on 50 questions, scores every answer, sorts each failure into a group, and logs the run to a score history. CI fails the build if a change makes the score drop.
 
-```
-$ rageval run --config v2-topk6
-v2-topk6: NN/50  {'easy': 'NN/30', 'tricky': 'NN/10', 'unanswerable': 'NN/10'}
-retrieval recall NN% · citation hit NN% · key facts NN%
-failures: {...}
-```
+![score history](docs/score_history.png)
 
-<!-- results go here -->
+## Results
+
+Four runs on **gemini-3.5-flash-lite** (answers and judge), each one changing a single retrieval setting after reading the previous run's failures:
+
+| Run | What changed | Score | Easy | Tricky | Unanswerable | Retrieval recall | Biggest failure group |
+|---|---|---|---|---|---|---|---|
+| v1-baseline | top-3 hybrid retrieval | **30/50** | 19/30 | 1/10 | 10/10 | 65% | evidence not retrieved, bot abstained (8) |
+| v2-topk6 | top-6 passages | **38/50** | 25/30 | 3/10 | 10/10 | 90% | evidence retrieved but bot still abstained (4) |
+| v3-cross-encoder | local cross-encoder reranks the candidates | **46/50** | 28/30 | 8/10 | 10/10 | 100% | answer incomplete (3) |
+| v4-multi-query | + 2 LLM query rewrites per question | 44/50 | 27/30 | 7/10 | 10/10 | 100% | answer incomplete (4) |
+
+**v3 is the configuration kept.** v4 needs a second LLM call per question and scored 2 lower, so it is logged as rejected (`rageval reject`). The CI gate skips rejected runs; without that mark, the build failed on v4's regression, which is the gate doing its job. The bot never invented an answer to an out-of-scope question (10/10 in every run). Full report with every failure: [`results/report.md`](results/report.md).
+
+### Three failures and how they were fixed
+
+1. **v1: the evidence wasn't retrieved (8 questions).** With only 3 passages, the right page often missed the cut and the bot correctly said "Not in my PDFs." Raising top-k to 6 cut these from 8 to 2 and retrieval recall from 65% to 90%.
+2. **v2: the evidence was retrieved but the bot still abstained (4 questions).** With 6 passages the right one was often buried below near-misses, and the answer prompt's grounding rule made the bot give up. A local cross-encoder reranking the candidates (no API cost) put the evidence first: false abstentions fell to 0 and the score rose to 46/50.
+3. **The eval set itself was wrong on 3 questions.** Three answers were correct but flagged `wrong_page`: the bot had cited the AI Act's recitals (recital 179: "This Regulation should apply from 2 August 2026") and the policy's summary page, which say the same thing as the articles I had listed as the only gold pages. I widened the gold pages for those 3 questions and re-scored every run from its saved answers and cached verdicts (`rageval rescore`, no API calls). Every run moved up by 2 (28 to 30, 36 to 38, 44 to 46, 42 to 44), so the comparison between runs is unchanged.
+
+**Still failing in v3 (4 questions):** three incomplete answers (lists 4 of the 5 permitted uses, gives 1 of the 3 dataset sizes, and gives the 10-day deadline for deaths instead of the general 15-day one), and the police facial-recognition question, where the bot lists safeguards instead of the three permitted purposes. These are answer-writing problems, not retrieval: retrieval recall is 100%. The next thing to try is the answer prompt (enumerate every item from the cited passage), not more retrieval.
+
+### Can the judge be trusted?
+
+- **Hand spot-check:** I re-graded 10 of the judge's verdicts on v4's answers (every non-*correct* one first) and agreed with **8**. In one disagreement the judge was too strict (marked a DPIA answer partial for omitting a detail the question did not ask for). In the other it was too lenient (passed a DI/SPD answer that omitted the report's conflicting earlier figure, which its own rubric requires).
+- **Judge vs key facts:** on v3, "judge says correct" and "all key facts present" agree on 95% of answers.
+- So the judge is good, not perfect: about 1 verdict in 10 is debatable, which is worth roughly ±2 points on a 50-question score.
 
 ## The eval set
 
@@ -90,6 +110,8 @@ rageval run --config v2-topk6
 rageval run --config v3-cross-encoder
 rageval run --config v4-multi-query
 rageval label                          # hand-check 10 judge verdicts
+rageval reject v4-multi-query --reason "..."   # keep a losing experiment in the history; the gate skips it
+rageval rescore                        # after fixing the eval set: re-score all runs from saved answers, no API calls
 rageval report                         # results/report.md + docs/score_history.png
 ```
 
@@ -99,7 +121,7 @@ To judge with a different model from the one answering (less self-grading bias),
 
 ## CI
 
-[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs lint, the unit tests, `rageval check` and `rageval gate` on every push. The gate reads the committed score history and fails if the latest run scored below the best earlier run. Live runs need an API key and the indexed PDFs, so they run locally and their results are committed; CI guards the history.
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs lint, the unit tests, `rageval check` and `rageval gate` on every push. The gate reads the committed score history and fails if the latest run scored below the best earlier run. A losing experiment can only stay in the history if it is explicitly marked rejected, with a reason. Live runs need an API key and the indexed PDFs, so they run locally and their results are committed; CI guards the history.
 
 ## Project layout
 

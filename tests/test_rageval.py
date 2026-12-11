@@ -222,3 +222,25 @@ def test_human_agreement(tmp_path):
     h = report.human_agreement(p)
     assert h["agreement"] == 0.5 and h["by_verdict"] == {"correct": "1/1", "partial": "0/1"}
     assert json.dumps(h)
+
+
+def test_rejected_runs_are_skipped_by_the_gate(tmp_path):
+    h = tmp_path / "h.csv"
+    for run, sc in [("v1", 30), ("v2", 46), ("v3", 44)]:
+        history.upsert(h, {"run": run, "score": sc, "total": 50})
+    assert not history.gate(history.read(h))[0]
+    history.set_status(h, "v3", "rejected: slower, no gain")
+    ok, msg = history.gate(history.read(h))
+    assert ok and "1 rejected" in msg
+    history.upsert(h, {"run": "v3", "score": 44, "total": 50})  # re-logging keeps the status
+    assert history.read(h)[-1]["status"].startswith("rejected")
+    with pytest.raises(KeyError):
+        history.set_status(h, "nope", "rejected: x")
+
+
+def test_rescore_never_calls_the_judge(tmp_path):
+    from rageval.cli import _CacheOnly
+
+    j = Judge(_CacheOnly("m"), tmp_path / "cache.jsonl")
+    with pytest.raises(RuntimeError, match="missing from the judge cache"):
+        j.grade("q", "ref", "an answer never judged")

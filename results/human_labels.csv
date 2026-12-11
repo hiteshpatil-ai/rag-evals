@@ -1,0 +1,11 @@
+run,id,judge,agree,note
+v4-multi-query,e26,partial,n,core question answered; DPC consultation is extra detail not asked
+v4-multi-query,e08,incorrect,y,
+v4-multi-query,t01,partial,y,
+v4-multi-query,t07,incorrect,y,
+v4-multi-query,e22,partial,y,
+v4-multi-query,t09,partial,y,
+v4-multi-query,t06,correct,y,
+v4-multi-query,e16,correct,y,
+v4-multi-query,e04,correct,y,
+v4-multi-query,t03,correct,n,rubric requires both versions; bot omitted the conflicting DI 15.0

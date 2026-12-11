@@ -84,7 +84,7 @@ def cmd_check(args) -> None:
 
 def cmd_run(args) -> None:
     from .judge import Judge
-    from .runner import collect_answers, make_pipeline, score_all, summarise, write_scored
+    from .runner import collect_answers, make_pipeline, score_all
 
     p = _paths(args)
     items = load(p["data"])
@@ -117,27 +117,8 @@ def cmd_run(args) -> None:
     if not finished:
         sys.exit(2)
 
-    summary = summarise(items, scored, answers)
     meta = {"run": name, "config": args.config, "settings": env, "llm_model": model, "judge_model": judge.model, "date": str(date.today())}
-    write_scored(run_dir, scored, summary, meta)
-    top = next(iter(summary["failures"]), "")
-    history.upsert(
-        p["history"],
-        {
-            "run": name,
-            "date": meta["date"],
-            "settings": " ".join(f"{k}={v}" for k, v in env.items()),
-            "change": args.change or cfg["change"],
-            "score": summary["score"],
-            "total": summary["total"],
-            **summary["by_type"],
-            "retrieval_recall": summary["retrieval_recall"],
-            "citation_hit": summary["citation_hit"],
-            "facts_avg": summary["facts_avg"],
-            "top_failure": f"{top} ({summary['failures'][top]})" if top else "",
-            "llm_model": model,
-        },
-    )
+    summary = log_run(p, items, scored, answers, meta, args.change or cfg["change"])
     print(f"\n{name}: {summary['score']}/{summary['total']}  {summary['by_type']}")
     print(
         f"retrieval recall {summary['retrieval_recall']:.0%} · citation hit {summary['citation_hit']:.0%} · key facts {summary['facts_avg']:.0%}"
@@ -145,6 +126,70 @@ def cmd_run(args) -> None:
     print(f"judge {summary['judge']} · judge calls this run: {judge.calls}")
     print("failures:", summary["failures"] or "none")
     print(f"\nlogged to {p['history']}; details in {run_dir / 'scored.json'}")
+
+
+def log_run(p, items, scored, answers, meta: dict, change: str) -> dict:
+    from .runner import summarise, write_scored
+
+    summary = summarise(items, scored, answers)
+    write_scored(p["results"] / "runs" / meta["run"], scored, summary, meta)
+    top = next(iter(summary["failures"]), "")
+    history.upsert(
+        p["history"],
+        {
+            "run": meta["run"],
+            "date": meta["date"],
+            "settings": " ".join(f"{k}={v}" for k, v in meta["settings"].items()),
+            "change": change,
+            "score": summary["score"],
+            "total": summary["total"],
+            **summary["by_type"],
+            "retrieval_recall": summary["retrieval_recall"],
+            "citation_hit": summary["citation_hit"],
+            "facts_avg": summary["facts_avg"],
+            "top_failure": f"{top} ({summary['failures'][top]})" if top else "",
+            "llm_model": meta["llm_model"],
+        },
+    )
+    return summary
+
+
+class _CacheOnly:
+    """Stands in for the judge model during a rescore: every verdict must already be cached."""
+
+    def __init__(self, name: str):
+        self.name = name
+
+    def chat(self, *a, **kw):
+        raise RuntimeError("a verdict is missing from the judge cache; re-run this config with `rageval run` instead")
+
+
+def cmd_rescore(args) -> None:
+    """Re-score every logged run from its saved answers and cached verdicts (after an eval-set fix). No API calls."""
+    from .judge import Judge
+    from .runner import load_jsonl, score_all
+
+    p = _paths(args)
+    items = load(p["data"])
+    for row in history.read(p["history"]):
+        run_dir = p["results"] / "runs" / row["run"]
+        meta = json.loads((run_dir / "scored.json").read_text(encoding="utf-8"))["meta"]
+        answers = {r["id"]: r for r in load_jsonl(run_dir / "answers.jsonl")}
+        judge = Judge(_CacheOnly(meta["judge_model"]), p["results"] / "judge_cache.jsonl")
+        scored, _ = score_all(items, answers, judge)
+        before = row["score"]
+        meta["date"] = row["date"]  # keep the date the run was made
+        s = log_run(p, items, scored, answers, meta, row["change"])
+        print(f"{row['run']:<20} {before:>3} -> {s['score']}/{s['total']}")
+
+
+def cmd_reject(args) -> None:
+    p = _paths(args)
+    try:
+        history.set_status(p["history"], args.run, f"rejected: {args.reason}")
+    except KeyError:
+        raise SystemExit(f"no run named {args.run!r} in {p['history']}") from None
+    print(f"marked {args.run} rejected; the gate now skips it")
 
 
 def cmd_label(args) -> None:
@@ -232,6 +277,15 @@ def main(argv=None) -> None:
     s.add_argument("--n", type=int, default=10)
     s.add_argument("--seed", type=int, default=0)
     s.set_defaults(fn=cmd_label)
+
+    sub.add_parser("rescore", help="re-score all logged runs from saved answers (after an eval-set fix; no API calls)").set_defaults(
+        fn=cmd_rescore
+    )
+
+    s = sub.add_parser("reject", help="mark a losing experiment as rejected (kept in the history, skipped by the gate)")
+    s.add_argument("run")
+    s.add_argument("--reason", required=True)
+    s.set_defaults(fn=cmd_reject)
 
     sub.add_parser("report", help="write results/report.md and docs/score_history.png").set_defaults(fn=cmd_report)
 
